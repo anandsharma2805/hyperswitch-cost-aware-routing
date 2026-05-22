@@ -1,0 +1,147 @@
+# Default compose: brings up the cost-aware routing demo in under 2 minutes.
+#
+# Primary demo flow:
+#   docker compose up -d
+#   curl -X POST http://localhost:9080/payments -H 'content-type: application/json' \
+#        -d '{"amountMinor": 10000, "currency": "USD", "paymentMethod": "card", "cardIsin": "411111"}'
+#   curl http://localhost:9080/v1/payments/<id>/routing-trace | jq
+#   curl http://localhost:9080/metrics | grep routing_decisions_total
+#
+# Optional Hyperswitch-in-the-loop (~5 min first run; see README §Hyperswitch path):
+#   docker compose --profile with-hyperswitch up -d
+
+name: hyperswitch-cost-aware-routing
+
+networks:
+  router_net:
+    driver: bridge
+
+services:
+  pg:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: db_user
+      POSTGRES_PASSWORD: db_pass
+      POSTGRES_DB: hyperswitch_db
+    ports:
+      - "5432:5432"
+    networks:
+      - router_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U db_user -d hyperswitch_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    networks:
+      - router_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mock-connectors:
+    build:
+      context: .
+      dockerfile: mock-connectors/Dockerfile
+    image: hyperswitch-cost-aware-routing/mock-connectors:dev
+    restart: unless-stopped
+    environment:
+      LOG_LEVEL: info
+      NODE_ENV: production
+      MOCK_FAILURE_RATE_STRIPE: "0.02"
+      MOCK_FAILURE_RATE_ADYEN: "0.05"
+      MOCK_FAILURE_RATE_PAYPAL: "0.08"
+      MOCK_FAILURE_RATE_RAZORPAY: "0.10"
+    ports:
+      - "7001:7001"
+    networks:
+      - router_net
+
+  cost-aware-router:
+    build:
+      context: .
+      dockerfile: cost-aware-router/Dockerfile
+    image: hyperswitch-cost-aware-routing/cost-aware-router:dev
+    restart: unless-stopped
+    environment:
+      LOG_LEVEL: info
+      NODE_ENV: production
+      CONFIG_PATH: /app/config/connectors.yml
+    ports:
+      - "9080:9080"
+    volumes:
+      - ./config/connectors.yml:/app/config/connectors.yml:ro
+    depends_on:
+      mock-connectors:
+        condition: service_started
+    networks:
+      - router_net
+
+  # ---------------------------------------------------------------------------
+  # OPTIONAL: Hyperswitch in the loop. Enable with `--profile with-hyperswitch`.
+  # This path demonstrates Hyperswitch calling our cost-aware-router via the
+  # native open_router protocol (POST /decide-gateway). Requires the upstream
+  # repo to be cloned at ./hyperswitch-upstream for migration files.
+  hyperswitch-migration:
+    profiles: ["with-hyperswitch"]
+    image: docker.io/debian:trixie-slim
+    command: >
+      bash -c "
+      apt-get update -qq && apt-get install -y -qq curl ca-certificates libpq-dev pkg-config &&
+      curl --proto '=https' --tlsv1.2 -LsSf https://github.com/diesel-rs/diesel/releases/latest/download/diesel_cli-installer.sh | bash &&
+      export PATH=\"$$PATH:$$HOME/.cargo/bin\" &&
+      diesel migration run --migration-dir=/app/migrations --database-url=$$DATABASE_URL
+      "
+    working_dir: /app
+    environment:
+      DATABASE_URL: postgresql://db_user:db_pass@pg:5432/hyperswitch_db
+    volumes:
+      - ./hyperswitch-upstream:/app:ro
+    depends_on:
+      pg:
+        condition: service_healthy
+    networks:
+      - router_net
+
+  hyperswitch-server:
+    profiles: ["with-hyperswitch"]
+    image: docker.juspay.io/juspaydotin/hyperswitch-router:standalone
+    pull_policy: always
+    command: /local/bin/router -f /local/config/docker_compose.toml
+    ports:
+      - "8080:8080"
+    networks:
+      - router_net
+    volumes:
+      - ./hyperswitch-upstream/config:/local/config:ro
+      - ./config/hyperswitch-overlay.toml:/local/config/overlay.toml:ro
+    environment:
+      # Hyperswitch reads ROUTER__SECTION__KEY env vars to override TOML config
+      # (see crates/router/src/configs/settings.rs:1142 — Environment::with_prefix("ROUTER")).
+      # We override [open_router] to point at our cost-aware-router service.
+      ROUTER__OPEN_ROUTER__URL: "http://cost-aware-router:9080"
+      ROUTER__OPEN_ROUTER__DYNAMIC_ROUTING_ENABLED: "true"
+      ROUTER__OPEN_ROUTER__STATIC_ROUTING_ENABLED: "false"
+    depends_on:
+      pg:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      hyperswitch-migration:
+        condition: service_completed_successfully
+      cost-aware-router:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
