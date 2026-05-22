@@ -1,0 +1,33 @@
+# Local reference clone of Hyperswitch upstream (not part of submission)
+hyperswitch-upstream/
+_setup/
+
+# Rust
+target/
+**/*.rs.bk
+Cargo.lock.bak
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Logs / runtime
+*.log
+logs/
+data/
+postgres-data/
+redis-data/
+
+# k6 outputs (we commit the summary, not raw)
+loadtest/output.json
+loadtest/output.csv
+
+# Secrets — never commit
+.env
+.env.local
+*.pem
+*.key
+secrets/
