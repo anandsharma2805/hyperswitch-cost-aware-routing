@@ -1,0 +1,23 @@
+{
+  "name": "hyperswitch-cost-aware-routing",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Cost-aware routing extension for Hyperswitch via the open_router protocol",
+  "workspaces": [
+    "cost-aware-router",
+    "mock-connectors"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "demo": "docker compose up -d --build && node scripts/wait-ready.mjs && node scripts/demo-curl.mjs",
+    "demo:down": "docker compose down -v",
+    "load-test": "node scripts/load-test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "author": "Anand Sharma <anand.sharma@teampumpkin.com>",
+  "license": "Apache-2.0"
+}

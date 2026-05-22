@@ -2,10 +2,15 @@
 hyperswitch-upstream/
 _setup/
 
-# Rust
-target/
-**/*.rs.bk
-Cargo.lock.bak
+# Node.js
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+*.tsbuildinfo
+.npm/
+npm-debug.log*
+.pnpm-debug.log*
 
 # Editor / OS
 .vscode/
@@ -25,7 +30,7 @@ redis-data/
 loadtest/output.json
 loadtest/output.csv
 
-# Secrets — never commit
+# Secrets
 .env
 .env.local
 *.pem

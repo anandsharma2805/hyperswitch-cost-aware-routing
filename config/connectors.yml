@@ -1,0 +1,53 @@
+# Cost-aware router configuration.
+#
+# SPEC §6: every routing knob is config-driven; no `if currency == "INR"` in code.
+# Edit this file and restart the cost-aware-router service to change behavior.
+#
+# Fees:
+#   fixedFeeMinor → fixed fee in the smallest currency unit (cents/paise)
+#   pctFee        → percentage as a 0..1 decimal (0.029 = 2.9%)
+#
+# Eligibility:
+#   supportsCurrencies      → ISO 4217 codes accepted by the connector
+#   supportsPaymentMethods  → card | wallet | upi | etc.
+#   supportsBinPrefixes     → BIN prefix allowlist; empty/omitted = any BIN
+#
+# Success rate floor:
+#   A connector with successRate < floor over the last window is filtered out.
+#   A connector with zero samples in the window is treated as eligible
+#   (unknown != bad — see SPEC §9).
+
+floorSuccessRate: 0.90
+windowMinutes: 5
+
+connectors:
+  - name: stripe_test
+    baseUrl: http://mock-connectors:7001/stripe
+    pctFee: 0.029
+    fixedFeeMinor: 30          # $0.30 fixed
+    supportsCurrencies: [USD, EUR, GBP]
+    supportsPaymentMethods: [card]
+    supportsBinPrefixes: ["4", "5", "3"]
+
+  - name: adyen_test
+    baseUrl: http://mock-connectors:7001/adyen
+    pctFee: 0.028
+    fixedFeeMinor: 25
+    supportsCurrencies: [USD, EUR, GBP, INR]
+    supportsPaymentMethods: [card]
+    supportsBinPrefixes: ["4", "5", "3", "6"]
+
+  - name: paypal_test
+    baseUrl: http://mock-connectors:7001/paypal
+    pctFee: 0.034
+    fixedFeeMinor: 0
+    supportsCurrencies: [USD, EUR, GBP]
+    supportsPaymentMethods: [card, wallet]
+
+  - name: razorpay
+    baseUrl: http://mock-connectors:7001/razorpay
+    pctFee: 0.020
+    fixedFeeMinor: 200         # ₹2 fixed for INR rails
+    supportsCurrencies: [INR]
+    supportsPaymentMethods: [card, upi]
+    supportsBinPrefixes: ["6", "5", "4"]
